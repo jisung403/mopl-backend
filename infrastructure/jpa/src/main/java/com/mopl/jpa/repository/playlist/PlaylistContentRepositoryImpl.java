@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
 @RequiredArgsConstructor
@@ -31,7 +32,8 @@ public class PlaylistContentRepositoryImpl implements PlaylistContentRepository 
         return jpaPlaylistContentRepository.findByPlaylistId(playlistId).stream()
             .map(PlaylistContentEntity::getContent)
             .map(contentEntityMapper::toModel)
-            .toList();
+            // Redis 캐시에 저장되므로 ArrayList로 만든다 (.toList()는 Redis에서 다시 읽지 못함)
+            .collect(Collectors.toList());
     }
 
     @Override

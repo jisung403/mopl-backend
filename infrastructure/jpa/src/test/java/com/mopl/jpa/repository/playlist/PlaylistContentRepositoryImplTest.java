@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -106,6 +107,21 @@ class PlaylistContentRepositoryImplTest {
             // then
             assertThat(contents).hasSize(1);
             assertThat(contents.getFirst().getId()).isEqualTo(content.getId());
+        }
+
+        @Test
+        @DisplayName("Redis 캐시에서 다시 읽을 수 있도록 ArrayList로 반환한다")
+        void returnsArrayList() {
+            // given
+            playlistContentRepository.save(playlist.getId(), content.getId());
+
+            // when
+            List<ContentModel> contents = playlistContentRepository.findContentsByPlaylistId(
+                playlist.getId()
+            );
+
+            // then
+            assertThat(contents).isInstanceOf(ArrayList.class);
         }
 
         @Test

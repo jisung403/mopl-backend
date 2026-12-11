@@ -7,6 +7,7 @@ import com.mopl.cache.TwoLevelCacheManager;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.cache.support.NoOpCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -37,6 +38,10 @@ public class CacheConfig {
         CacheProperties properties,
         @Nullable CacheMetrics cacheMetrics
     ) {
+        // 성능 실험의 '캐시 없음' 기준선용: 같은 빌드에서 설정만으로 캐시를 끈다
+        if (!properties.enabled()) {
+            return new NoOpCacheManager();
+        }
         return new TwoLevelCacheManager(
             caffeineCache,
             properties.redisEnabled() ? redisTemplate : null,
