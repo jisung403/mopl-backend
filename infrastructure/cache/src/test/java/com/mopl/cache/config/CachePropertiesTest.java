@@ -29,7 +29,8 @@ class CachePropertiesTest {
                 new L1Config(10000, Duration.ofSeconds(30), true),
                 new L2Config(defaultTtl),
                 true,
-                Map.of("users", usersTtl)
+                Map.of("users", usersTtl),
+                true
             );
 
             // when
@@ -49,7 +50,8 @@ class CachePropertiesTest {
                 new L1Config(10000, Duration.ofSeconds(30), true),
                 new L2Config(defaultTtl),
                 true,
-                Map.of("users", Duration.ofMinutes(5))
+                Map.of("users", Duration.ofMinutes(5)),
+                true
             );
 
             // when
@@ -69,7 +71,8 @@ class CachePropertiesTest {
                 new L1Config(10000, Duration.ofSeconds(30), true),
                 new L2Config(defaultTtl),
                 true,
-                null
+                null,
+                true
             );
 
             // when
@@ -94,7 +97,7 @@ class CachePropertiesTest {
             boolean redisEnabled = true;
             Map<String, Duration> ttl = Map.of("users", Duration.ofMinutes(5));
 
-            CacheProperties properties = new CacheProperties(keyPrefix, l1, l2, redisEnabled, ttl);
+            CacheProperties properties = new CacheProperties(keyPrefix, l1, l2, redisEnabled, ttl, true);
 
             // then
             assertThat(properties.keyPrefix()).isEqualTo(keyPrefix);

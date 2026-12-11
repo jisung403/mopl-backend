@@ -58,7 +58,8 @@ class TwoLevelCacheTest {
             new L1Config(10000, Duration.ofSeconds(30), true),
             new L2Config(TTL),
             false,
-            null
+            null,
+            true
         );
         cache = new TwoLevelCache(CACHE_NAME, l1Cache, redisTemplate, properties, TTL, null);
     }
@@ -367,7 +368,8 @@ class TwoLevelCacheTest {
                 new L1Config(10000, Duration.ofSeconds(30), true),
                 new L2Config(TTL),
                 false,
-                null
+                null,
+                true
             );
             cache = new TwoLevelCache(CACHE_NAME, l1Cache, null, properties, TTL, null);
         }
@@ -524,7 +526,8 @@ class TwoLevelCacheTest {
                 new L1Config(10000, Duration.ofSeconds(30), true),
                 new L2Config(TTL),
                 false,
-                null
+                null,
+                true
             );
             cacheWithMetrics = new TwoLevelCache(CACHE_NAME, l1Cache, redisTemplate, properties, TTL, metrics);
         }

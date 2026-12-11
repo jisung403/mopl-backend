@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.support.NoOpCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -107,6 +108,14 @@ class CacheConfigTest {
                     assertThat(context.getBean(CacheManager.class))
                         .isInstanceOf(TwoLevelCacheManager.class);
                 });
+        }
+
+        @Test
+        @DisplayName("enabled=false면 NoOpCacheManager 사용")
+        void withEnabledFalse_usesNoOpCacheManager() {
+            contextRunner.withPropertyValues("mopl.cache.enabled=false")
+                .run(context -> assertThat(context.getBean(CacheManager.class))
+                    .isInstanceOf(NoOpCacheManager.class));
         }
 
         @Test

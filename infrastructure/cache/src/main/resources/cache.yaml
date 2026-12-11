@@ -1,6 +1,7 @@
 mopl:
   cache:
     key-prefix: "mopl:"
+    enabled: ${CACHE_ENABLED:true}
     redis-enabled: ${CACHE_REDIS_ENABLED:true}
     l1:
       maximum-size: 30000

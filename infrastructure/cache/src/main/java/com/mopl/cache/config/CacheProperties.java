@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
@@ -17,7 +18,8 @@ public record CacheProperties(
     @NotNull @Valid L1Config l1,
     @NotNull @Valid L2Config l2,
     boolean redisEnabled,
-    Map<String, Duration> ttl
+    Map<String, Duration> ttl,
+    @DefaultValue("true") boolean enabled
 ) {
 
     public record L1Config(
