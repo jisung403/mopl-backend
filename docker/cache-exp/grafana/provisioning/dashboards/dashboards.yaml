@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: MOPL Dashboards
+    orgId: 1
+    folder: MOPL
+    folderUid: mopl
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

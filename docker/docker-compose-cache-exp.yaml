@@ -1,0 +1,96 @@
+# 캐시 성능 실험 전용 환경 (k6/experiments/cache-experiment-guide.md 참고)
+# 실험 중 Redis를 매번 FLUSHDB 하므로 일반 개발용 Redis와 분리한다.
+# 모니터링도 기존 스택과 볼륨을 공유하지 않는다 (기존 Prometheus를 켜면 보존 기간이 지난 과거 데이터가 지워진다).
+# 실행: docker compose -f docker/docker-compose-cache-exp.yaml up -d
+name: mopl-cache-exp
+
+services:
+  redis-exp:
+    image: redis:7-alpine
+    container_name: mopl-redis-exp
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly no --save ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - mopl-net
+
+  influxdb-exp:
+    image: influxdb:1.8
+    container_name: mopl-influxdb-exp
+    ports:
+      - "8086:8086"
+    environment:
+      - INFLUXDB_DB=k6exp
+      - INFLUXDB_HTTP_LOG_ENABLED=false
+    volumes:
+      - influxdb-exp-data:/var/lib/influxdb
+    networks:
+      - mopl-net
+
+  prometheus-exp:
+    image: prom/prometheus:v2.54.0
+    container_name: mopl-prometheus-exp
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yaml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=365d"
+    volumes:
+      - ./cache-exp/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus-exp-data:/prometheus
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - mopl-net
+
+  grafana-exp:
+    image: grafana/grafana:11.2.0
+    container_name: mopl-grafana-exp
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-exp-data:/var/lib/grafana
+      - ./cache-exp/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./cache-exp/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - mopl-net
+
+  redis-exporter-exp:
+    image: oliver006/redis_exporter:v1.62.0
+    container_name: mopl-redis-exporter-exp
+    command:
+      - "--redis.addr=redis://mopl-redis-exp:6379"
+    networks:
+      - mopl-net
+
+  mysql-exporter-exp:
+    image: prom/mysqld-exporter:v0.15.1
+    container_name: mopl-mysql-exporter-exp
+    command:
+      - "--mysqld.username=exporter"
+      - "--mysqld.address=host.docker.internal:3306"
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: exporter
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - mopl-net
+
+networks:
+  mopl-net:
+    external: true
+    name: mopl-net
+
+volumes:
+  influxdb-exp-data:
+  prometheus-exp-data:
+  grafana-exp-data:

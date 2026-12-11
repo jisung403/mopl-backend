@@ -136,3 +136,6 @@ private.*
 ###############################
 *.orig
 *.old
+
+# 캐시 실험 k6 결과 JSON
+k6/experiments/results/**/*.json
