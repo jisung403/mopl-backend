@@ -30,7 +30,8 @@ public class ContentTagRepositoryImpl implements ContentTagRepository {
 
         return contentTagEntities.stream()
             .map(contentTag -> tagEntityMapper.toModel(contentTag.getTag()))
-            .toList();
+            // Redis 캐시에 저장되므로 ArrayList로 만든다 (.toList()는 Redis에서 다시 읽지 못함)
+            .collect(Collectors.toList());
     }
 
     @Override

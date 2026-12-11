@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -88,6 +89,19 @@ class ContentTagRepositoryImplTest {
             assertThat(tags).hasSize(2);
             assertThat(tags).extracting(TagModel::getName)
                 .containsExactlyInAnyOrder("SF", "액션");
+        }
+
+        @Test
+        @DisplayName("Redis 캐시에서 다시 읽을 수 있도록 ArrayList로 반환한다")
+        void returnsArrayList() {
+            // given
+            contentTagRepository.saveAll(content.getId(), List.of(tag1, tag2));
+
+            // when
+            List<TagModel> tags = contentTagRepository.findTagsByContentId(content.getId());
+
+            // then
+            assertThat(tags).isInstanceOf(ArrayList.class);
         }
 
         @Test
