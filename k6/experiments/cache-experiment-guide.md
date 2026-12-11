@@ -27,11 +27,12 @@
    docker compose -f docker/docker-compose-cache-exp.yaml up -d
    ```
 3. **`.env`**: 프로젝트 루트에 `.env.example`을 `.env`로 복사하고 `SEARCH_ENABLED=false`로 바꾼다 (Elasticsearch를 쓰지 않음).
-4. **IntelliJ 실행 설정 3개**: `ApiApplication`을 복사해 `API-A`, `API-B`, `API-C`를 만든다.
-   - VM options: `-Xms1g -Xmx1g`
-   - Environment variables (공통): `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/mopl_exp?rewriteBatchedStatements=true`
-   - A에만 `CACHE_ENABLED=false`, B에만 `CACHE_REDIS_ENABLED=false` 추가
-5. **스키마와 시드**: `API-C`를 한 번 실행하면 Flyway가 `mopl_exp` 테이블을 만든다. 그다음 Workbench 등에서 `mopl_exp`를 선택하고 실행:
+4. **IntelliJ 실행 설정**: 기존 `ApiApplication` 실행 설정 → 구성 편집 → 옵션 수정
+   - **환경 변수** 추가: `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/mopl_exp?rewriteBatchedStatements=true` (`local` 프로필에 `mopl` DB 주소가 고정돼 있어 `.env`가 아닌 여기에 넣는다)
+   - 비교군은 이 칸의 끝부분만 바꾼다: A `;CACHE_ENABLED=false` / B `;CACHE_REDIS_ENABLED=false` / C 없음
+   - "명령줄이 너무 깁니다" 오류가 나면 옵션 수정 → **명령줄 단축** → `JAR 매니페스트`
+   - 실험이 끝나면 환경 변수 칸을 비워 원래대로 되돌린다 (안 그러면 평소 개발도 `mopl_exp`에 붙는다)
+5. **스키마와 시드**: C 설정(환경 변수에 DB 주소만)으로 앱을 한 번 실행하면 Flyway가 `mopl_exp` 테이블을 만든다. 그다음 Workbench 등에서 `mopl_exp`를 선택하고 실행:
    - `seed/cache-seed.sql`: 콘텐츠 10,000개, 태그 8개 (다시 실행해도 같은 데이터)
    - `seed/mysql-exporter-user.sql`: Grafana MySQL 패널용 계정
    - 지울 때는 `seed/cache-cleanup.sql`
@@ -47,14 +48,14 @@
 
 ## 1회 실행
 
-1. IntelliJ에서 해당 비교군 설정(`API-A` 등)으로 API 실행 (이미 떠 있으면 재시작)
+1. IntelliJ 실행 설정의 환경 변수를 해당 비교군으로 바꾸고 앱 재시작
 2. 이전 실행의 Redis 캐시 비우기
    ```powershell
    docker exec mopl-redis-exp redis-cli FLUSHDB
    ```
-3. k6 실행 (`R`은 아래 파일럿으로 정한 요청량)
+3. k6 실행 (요청량은 파일럿으로 정한 저부하 200 / 고부하 400)
    ```powershell
-   k6 run --out influxdb=http://localhost:8086/k6exp -e WORKLOAD=spread -e RATE_LOW=<R의 절반> -e RATE_HIGH=<R> -e RESULT_FILE=k6/experiments/results/A_spread_1.json k6/experiments/cache.js
+   k6 run --out influxdb=http://localhost:8086/k6exp -e WORKLOAD=spread -e RATE_LOW=200 -e RATE_HIGH=400 -e RESULT_FILE=k6/experiments/results/A_spread_1.json k6/experiments/cache.js
    ```
 4. Grafana 확인 후 캡처
    - **비교군 확인**: 캐시 패널에서 A는 hit가 0, B는 L2 hit가 0이어야 한다. 아니면 설정이 잘못 적용된 것이니 다시 실행
@@ -65,6 +66,21 @@
 A(캐시 없음) × `spread`로 100 → 200 → 300 → 400 → 600 req/s를 차례로 시험한다 (`RATE_LOW`, `RATE_HIGH`를 같은 값으로).
 **CPU 70% 미만, 실패율 1% 미만을 지키는 가장 높은 값이 R**이다. 본 실험은 low = R의 절반, high = R.
 
+결과(2026-12-11): 100 / 200 / 300 / 400 / 600 req/s에서 시스템 CPU 최대 22 / 34 / 40 / 48 / 75%, 실패 0% → **R = 400** (600은 마지막 1분 75%로 초과).
+
 ## 본 실험
 
-비교군 3개 × 워크로드 2개를 각각 2~3번 반복한다. 같은 비교군을 연달아 돌리지 말고 A → B → C 순서를 회차마다 바꾼다 (예: 1회차 A·B·C, 2회차 C·A·B).
+비교군 3개 × 워크로드 2개를 2회 반복했다 (1회차 A → B → C, 2회차 C → A → B).
+비교군마다 앱을 한 번 재시작하고 hotkey → spread를 연달아 실행했다. 실행 사이에는 Redis `FLUSHDB` 후 1분 쉰다 (L1 TTL 30초가 지나 빈 캐시에서 시작).
+결과와 해석: `results/cache-results.md`.
+
+### 숫자를 뽑은 방법
+
+- p95·평균·실패율: k6 결과 JSON의 `http_req_duration{phase:high}`, `http_req_failed{phase:high}`
+- 아래는 Prometheus(http://localhost:9090) 쿼리. 시각은 실행 끝 시각, 범위는 고부하 2분(`[120s]`) 또는 실행 전체
+  - 초당 SELECT: `avg_over_time(rate(mysql_global_status_commands_total{command="select"}[15s])[120s:5s])`
+  - Redis 명령/s: `avg_over_time(rate(redis_commands_processed_total[15s])[120s:5s])`
+  - DB 커넥션 최대: `max_over_time(hikaricp_connections_active[120s])`
+  - CPU 최대: `max_over_time(system_cpu_usage{job="mopl-api"}[<실행 길이>])`
+  - 캐시 hit/miss: `sum(increase(mopl_cache_hit_total{cache=~"contents|content-tags",level="l1"}[<실행 길이>]))` (`level="l2"`, `mopl_cache_miss_total`도 같은 방식)
+  - Redis 읽기 오류: `mopl_cache_redis_error_total`
