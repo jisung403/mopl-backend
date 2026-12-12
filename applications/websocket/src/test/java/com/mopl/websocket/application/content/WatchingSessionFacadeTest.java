@@ -31,6 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
@@ -98,8 +99,8 @@ class WatchingSessionFacadeTest {
             given(watchingSessionRepository.findByWatcherId(userId)).willReturn(Optional.empty());
             given(contentService.getById(contentId)).willReturn(content);
             given(userService.getById(userId)).willReturn(user);
-            given(watchingSessionRepository.save(any(WatchingSessionModel.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+            given(watchingSessionRepository.saveIfUnchanged(any(), any(WatchingSessionModel.class)))
+                .willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(1L);
             given(watchingSessionResponseMapper.toResponse(any(WatchingSessionModel.class)))
                 .willReturn(mockResponse);
@@ -111,7 +112,7 @@ class WatchingSessionFacadeTest {
             assertThat(result.type()).isEqualTo(WatchingSessionChangeType.JOIN);
             assertThat(result.watcherCount()).isEqualTo(1L);
 
-            then(watchingSessionRepository).should().save(any(WatchingSessionModel.class));
+            then(watchingSessionRepository).should().saveIfUnchanged(isNull(), any(WatchingSessionModel.class));
             then(contentService).should().getById(contentId);
             then(userService).should().getById(userId);
         }
@@ -127,8 +128,8 @@ class WatchingSessionFacadeTest {
                 .sample();
 
             given(watchingSessionRepository.findByWatcherId(userId)).willReturn(Optional.of(existingSession));
-            given(watchingSessionRepository.save(any(WatchingSessionModel.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+            given(watchingSessionRepository.saveIfUnchanged(any(), any(WatchingSessionModel.class)))
+                .willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(1L);
             given(watchingSessionResponseMapper.toResponse(any(WatchingSessionModel.class)))
                 .willReturn(mockResponse);
@@ -140,11 +141,41 @@ class WatchingSessionFacadeTest {
             assertThat(result.type()).isEqualTo(WatchingSessionChangeType.JOIN);
 
             ArgumentCaptor<WatchingSessionModel> captor = ArgumentCaptor.forClass(WatchingSessionModel.class);
-            then(watchingSessionRepository).should().save(captor.capture());
+            then(watchingSessionRepository).should().saveIfUnchanged(eq(existingSession), captor.capture());
             assertThat(captor.getValue().getConnectionCount()).isEqualTo(2);
 
             then(contentService).shouldHaveNoInteractions();
             then(userService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("다른 탭이 먼저 세션을 바꿔 저장이 거절되면, 다시 읽어서 다시 저장한다")
+        void whenSessionChangedByOtherTab_rereadsAndRetries() {
+            // given: 처음 읽을 땐 연결 1개, 다시 읽을 땐 다른 탭이 늘려서 2개
+            WatchingSessionModel firstRead = WatchingSessionModelFixture.builder()
+                .set("watcherId", userId)
+                .set("contentId", contentId)
+                .set("connectionCount", 1)
+                .sample();
+            WatchingSessionModel secondRead = firstRead.incrementConnectionCount();
+
+            given(watchingSessionRepository.findByWatcherId(userId))
+                .willReturn(Optional.of(firstRead), Optional.of(secondRead));
+            given(watchingSessionRepository.saveIfUnchanged(eq(firstRead), any(WatchingSessionModel.class)))
+                .willReturn(false);
+            given(watchingSessionRepository.saveIfUnchanged(eq(secondRead), any(WatchingSessionModel.class)))
+                .willReturn(true);
+            given(watchingSessionRepository.countByContentId(contentId)).willReturn(1L);
+            given(watchingSessionResponseMapper.toResponse(any(WatchingSessionModel.class)))
+                .willReturn(mockResponse);
+
+            // when
+            watchingSessionFacade.joinSession(contentId, userId);
+
+            // then: 두 번째 시도에서 2 + 1 = 3으로 저장
+            ArgumentCaptor<WatchingSessionModel> captor = ArgumentCaptor.forClass(WatchingSessionModel.class);
+            then(watchingSessionRepository).should().saveIfUnchanged(eq(secondRead), captor.capture());
+            assertThat(captor.getValue().getConnectionCount()).isEqualTo(3);
         }
 
         @Test
@@ -163,8 +194,8 @@ class WatchingSessionFacadeTest {
             given(watchingSessionRepository.countByContentId(oldContentId)).willReturn(1L);
             given(contentService.getById(contentId)).willReturn(content);
             given(userService.getById(userId)).willReturn(user);
-            given(watchingSessionRepository.save(any(WatchingSessionModel.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+            given(watchingSessionRepository.saveIfUnchanged(any(), any(WatchingSessionModel.class)))
+                .willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(1L);
 
             // when
@@ -198,8 +229,8 @@ class WatchingSessionFacadeTest {
             given(watchingSessionRepository.countByContentId(oldContentId)).willReturn(2L);
             given(contentService.getById(contentId)).willReturn(content);
             given(userService.getById(userId)).willReturn(user);
-            given(watchingSessionRepository.save(any(WatchingSessionModel.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+            given(watchingSessionRepository.saveIfUnchanged(any(), any(WatchingSessionModel.class)))
+                .willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(1L);
 
             // when
@@ -234,8 +265,8 @@ class WatchingSessionFacadeTest {
             // then
             assertThat(result).isNull();
 
-            then(watchingSessionRepository).should(never()).delete(any());
-            then(watchingSessionRepository).should(never()).save(any());
+            then(watchingSessionRepository).should(never()).deleteIfUnchanged(any());
+            then(watchingSessionRepository).should(never()).saveIfUnchanged(any(), any());
         }
 
         @Test
@@ -256,8 +287,8 @@ class WatchingSessionFacadeTest {
             // then
             assertThat(result).isNull();
 
-            then(watchingSessionRepository).should(never()).delete(any());
-            then(watchingSessionRepository).should(never()).save(any());
+            then(watchingSessionRepository).should(never()).deleteIfUnchanged(any());
+            then(watchingSessionRepository).should(never()).saveIfUnchanged(any(), any());
         }
 
         @Test
@@ -271,6 +302,7 @@ class WatchingSessionFacadeTest {
                 .sample();
 
             given(watchingSessionRepository.findByWatcherId(userId)).willReturn(Optional.of(existingSession));
+            given(watchingSessionRepository.deleteIfUnchanged(existingSession)).willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(0L);
             given(watchingSessionResponseMapper.toResponse(existingSession)).willReturn(mockResponse);
 
@@ -282,8 +314,8 @@ class WatchingSessionFacadeTest {
             assertThat(result.type()).isEqualTo(WatchingSessionChangeType.LEAVE);
             assertThat(result.watcherCount()).isZero();
 
-            then(watchingSessionRepository).should().delete(existingSession);
-            then(watchingSessionRepository).should(never()).save(any());
+            then(watchingSessionRepository).should().deleteIfUnchanged(existingSession);
+            then(watchingSessionRepository).should(never()).saveIfUnchanged(any(), any());
         }
 
         @Test
@@ -297,8 +329,8 @@ class WatchingSessionFacadeTest {
                 .sample();
 
             given(watchingSessionRepository.findByWatcherId(userId)).willReturn(Optional.of(existingSession));
-            given(watchingSessionRepository.save(any(WatchingSessionModel.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+            given(watchingSessionRepository.saveIfUnchanged(any(), any(WatchingSessionModel.class)))
+                .willReturn(true);
 
             // when
             WatchingSessionChangeResponse result = watchingSessionFacade.leaveSession(contentId, userId);
@@ -307,10 +339,10 @@ class WatchingSessionFacadeTest {
             assertThat(result).isNull();
 
             ArgumentCaptor<WatchingSessionModel> captor = ArgumentCaptor.forClass(WatchingSessionModel.class);
-            then(watchingSessionRepository).should().save(captor.capture());
+            then(watchingSessionRepository).should().saveIfUnchanged(eq(existingSession), captor.capture());
             assertThat(captor.getValue().getConnectionCount()).isEqualTo(2);
 
-            then(watchingSessionRepository).should(never()).delete(any());
+            then(watchingSessionRepository).should(never()).deleteIfUnchanged(any());
         }
 
         @Test
@@ -324,6 +356,7 @@ class WatchingSessionFacadeTest {
                 .sample();
 
             given(watchingSessionRepository.findByWatcherId(userId)).willReturn(Optional.of(existingSession));
+            given(watchingSessionRepository.deleteIfUnchanged(existingSession)).willReturn(true);
             given(watchingSessionRepository.countByContentId(contentId)).willReturn(5L);
             given(watchingSessionResponseMapper.toResponse(existingSession)).willReturn(mockResponse);
 
@@ -335,7 +368,7 @@ class WatchingSessionFacadeTest {
             assertThat(result.type()).isEqualTo(WatchingSessionChangeType.LEAVE);
             assertThat(result.watcherCount()).isEqualTo(5L);
 
-            then(watchingSessionRepository).should().delete(existingSession);
+            then(watchingSessionRepository).should().deleteIfUnchanged(existingSession);
         }
     }
 }

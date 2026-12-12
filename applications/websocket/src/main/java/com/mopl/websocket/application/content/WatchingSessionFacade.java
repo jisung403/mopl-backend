@@ -22,6 +22,8 @@ public class WatchingSessionFacade {
 
     private static final String WATCH_DESTINATION_PREFIX = "/sub/contents/";
     private static final String WATCH_DESTINATION_SUFFIX = "/watch";
+    // 거절될 때마다 다른 탭 하나는 성공한 것이라, 한 사용자의 탭 수만큼만 다시 하면 끝난다. 넉넉히 잡은 상한
+    private static final int MAX_ATTEMPTS = 100;
 
     private final WatchingSessionRepository watchingSessionRepository;
     private final UserService userService;
@@ -30,28 +32,35 @@ public class WatchingSessionFacade {
     private final WebSocketBroadcaster webSocketBroadcaster;
 
     public WatchingSessionChangeResponse joinSession(UUID contentId, UUID userId) {
-        Optional<WatchingSessionModel> existingOpt = watchingSessionRepository.findByWatcherId(userId);
+        // 다른 탭이 그 사이 세션을 먼저 바꿨으면 저장이 거절된다. 그러면 다시 읽어서 처음부터 다시 한다
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            Optional<WatchingSessionModel> existingOpt = watchingSessionRepository.findByWatcherId(userId);
 
-        WatchingSessionModel session;
-        if (existingOpt.isPresent()) {
-            WatchingSessionModel existing = existingOpt.get();
-            if (existing.getContentId().equals(contentId)) {
-                session = existing.incrementConnectionCount();
+            WatchingSessionModel session;
+            WatchingSessionModel expected = null;
+            if (existingOpt.isPresent()) {
+                WatchingSessionModel existing = existingOpt.get();
+                if (existing.getContentId().equals(contentId)) {
+                    session = existing.incrementConnectionCount();
+                    expected = existing;
+                } else {
+                    broadcastLeave(existing);
+                    watchingSessionRepository.delete(existing);
+                    session = createNewSession(contentId, userId);
+                }
             } else {
-                broadcastLeave(existing);
-                watchingSessionRepository.delete(existing);
                 session = createNewSession(contentId, userId);
             }
-        } else {
-            session = createNewSession(contentId, userId);
-        }
-        watchingSessionRepository.save(session);
 
-        return new WatchingSessionChangeResponse(
-            WatchingSessionChangeType.JOIN,
-            watchingSessionResponseMapper.toResponse(session),
-            watchingSessionRepository.countByContentId(contentId)
-        );
+            if (watchingSessionRepository.saveIfUnchanged(expected, session)) {
+                return new WatchingSessionChangeResponse(
+                    WatchingSessionChangeType.JOIN,
+                    watchingSessionResponseMapper.toResponse(session),
+                    watchingSessionRepository.countByContentId(contentId)
+                );
+            }
+        }
+        throw new IllegalStateException("시청 세션 입장 재시도 횟수를 넘었습니다. userId=" + userId);
     }
 
     private void broadcastLeave(WatchingSessionModel session) {
@@ -68,25 +77,30 @@ public class WatchingSessionFacade {
     }
 
     public WatchingSessionChangeResponse leaveSession(UUID contentId, UUID userId) {
-        Optional<WatchingSessionModel> existingOpt = watchingSessionRepository.findByWatcherId(userId);
+        // 다른 탭이 그 사이 세션을 먼저 바꿨으면 저장·삭제가 거절된다. 그러면 다시 읽어서 처음부터 다시 한다
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            Optional<WatchingSessionModel> existingOpt = watchingSessionRepository.findByWatcherId(userId);
 
-        if (existingOpt.isEmpty() || !existingOpt.get().getContentId().equals(contentId)) {
-            return null;
+            if (existingOpt.isEmpty() || !existingOpt.get().getContentId().equals(contentId)) {
+                return null;
+            }
+
+            WatchingSessionModel existing = existingOpt.get();
+            WatchingSessionModel session = existing.decrementConnectionCount();
+
+            if (session.hasNoConnections()) {
+                if (watchingSessionRepository.deleteIfUnchanged(existing)) {
+                    return new WatchingSessionChangeResponse(
+                        WatchingSessionChangeType.LEAVE,
+                        watchingSessionResponseMapper.toResponse(existing),
+                        watchingSessionRepository.countByContentId(contentId)
+                    );
+                }
+            } else if (watchingSessionRepository.saveIfUnchanged(existing, session)) {
+                return null;
+            }
         }
-
-        WatchingSessionModel session = existingOpt.get().decrementConnectionCount();
-
-        if (session.hasNoConnections()) {
-            watchingSessionRepository.delete(existingOpt.get());
-            return new WatchingSessionChangeResponse(
-                WatchingSessionChangeType.LEAVE,
-                watchingSessionResponseMapper.toResponse(existingOpt.get()),
-                watchingSessionRepository.countByContentId(contentId)
-            );
-        }
-
-        watchingSessionRepository.save(session);
-        return null;
+        throw new IllegalStateException("시청 세션 퇴장 재시도 횟수를 넘었습니다. userId=" + userId);
     }
 
     private WatchingSessionModel createNewSession(UUID contentId, UUID userId) {
