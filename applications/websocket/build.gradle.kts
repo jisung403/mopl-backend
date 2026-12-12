@@ -12,4 +12,5 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     // test
     testImplementation(testFixtures(project(":core:domain")))
+    testImplementation(project(":shared:test"))
 }
