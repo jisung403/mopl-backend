@@ -2,6 +2,7 @@ package com.mopl.domain.model.watchingsession;
 
 import com.mopl.domain.exception.watchingsession.InvalidWatchingSessionDataException;
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Getter
+@EqualsAndHashCode
 @NoArgsConstructor
 @Builder(toBuilder = true)
 public class WatchingSessionModel {
